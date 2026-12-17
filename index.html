@@ -1164,11 +1164,15 @@ body[data-view="ticket"] #panelWallet{ display:none; }
           <button type="button" class="btn btn-ghost" id="themeClearBtn" hidden>恢复默认角色</button>
           <input type="file" id="themeFile" accept="image/*" hidden>
         </div>
+        <div class="toggle-row">
+          <span>自动抠图<small>关闭后，上传的图片保留原有背景</small></span>
+          <button class="switch" id="cutToggle" type="button" role="switch" aria-pressed="true"></button>
+        </div>
         <div class="field" id="themeNameField" hidden>
           <label for="themeName">自定义形象名字<span class="hint">印在角色图下方，留空显示“自定义形象”</span></label>
           <input id="themeName" class="control" autocomplete="off" spellcheck="false" maxlength="12" placeholder="给这个形象起个名字">
         </div>
-        <p class="char-hint">上传的图片自动抠成透明底；GIF/WebP 动图保留原动效；换角色会连配色一起换，色相滑杆仍可自由微调</p>
+        <p class="char-hint">开启自动抠图时，上传的图片会抠成透明底；GIF/WebP 动图保留原动效；换角色会连配色一起换，色相滑杆仍可自由微调</p>
       </div>
     </section>
 
@@ -3331,6 +3335,7 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
     }
     if (['classic','cream','bakery','panel','pixel'].indexOf(m.style) < 0) m.style = 'classic';
     if (m.dotOn === undefined) m.dotOn = true;
+    if (m.autoCut === undefined) m.autoCut = true;
     m.when = toLocalInput(new Date()); /* 时间不记旧缓存：每次打开取手机当前时间定格，之后可手动改 */
     return m;
   }
@@ -3353,6 +3358,7 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
     $('#stampText').value = state.stampText;
     $$('[data-cur]').forEach(function (el) { el.textContent = state.cur; });
     var dotT = $('#dotToggle'); if (dotT) dotT.setAttribute('aria-pressed', String(!!state.dotOn));
+    var cutT = $('#cutToggle'); if (cutT) cutT.setAttribute('aria-pressed', String(!!state.autoCut));
   }
 
   /* ---------- 打印 ---------- */
@@ -4338,11 +4344,26 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
       var url = URL.createObjectURL(file);
       img.onload = function () {
         URL.revokeObjectURL(url);
-        cutoutToTransparent(img, function (dataUrl, w, h) {
+        if (state.autoCut) {
+          cutoutToTransparent(img, function (dataUrl, w, h) {
+            themeDim[dataUrl] = { w: w, h: h };
+            themeGif = null;
+            done(dataUrl, false);
+          });
+        } else {
+          var maxSide = 420;
+          var w = img.width, h = img.height;
+          var k = Math.min(1, maxSide / Math.max(w, h));
+          w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
+          var cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          var ctx = cv.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          var dataUrl = cv.toDataURL('image/png');
           themeDim[dataUrl] = { w: w, h: h };
           themeGif = null;
           done(dataUrl, false);
-        });
+        }
       };
       img.onerror = function () { URL.revokeObjectURL(url); toast('图片读取失败，请换一张'); };
       img.src = url;
@@ -4352,11 +4373,11 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
       var f = e.target.files && e.target.files[0];
       if (!f) return;
       var isAnimated = /gif|webp|apng/.test((f.type || '').toLowerCase());
-      if (!isAnimated) toast('正在抠图…');
+      if (!isAnimated && state.autoCut) toast('正在抠图…');
       loadThemeFile(f, function (dataUrl, animated) {
         state.themeImg = dataUrl;
         refreshThemeUI(); renderSlip(); save();
-        toast(animated ? '主题动图已更新（保留动效）' : '主题图片已更新（透明底）');
+        toast(animated ? '主题动图已更新（保留动效）' : (state.autoCut ? '主题图片已更新（透明底）' : '主题图片已更新（保留背景）'));
       });
       e.target.value = '';
     });
@@ -4671,6 +4692,12 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
       this.setAttribute('aria-pressed', String(state.dotOn));
       applyTheme(); renderSlip(); save();
     });
+    on('#cutToggle', 'click', function () {
+      state.autoCut = !state.autoCut;
+      this.setAttribute('aria-pressed', String(state.autoCut));
+      save();
+      toast(state.autoCut ? '已开启自动抠图' : '已关闭自动抠图，上传图片将保留背景');
+    });
     on('#styleGrid', 'click', function (e) {
       var b = e.target.closest('.style-btn');
       if (!b) return;
@@ -4788,6 +4815,7 @@ try { exports.GifWriter = GifWriter; exports.GifReader = GifReader } catch(e) {}
     dotShape: 'circle',
     dotScale: 1,
     dotOn: true,
+    autoCut: true,
     style: 'classic'
   };
 
